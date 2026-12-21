@@ -9,6 +9,10 @@ const os = require('node:os');
 const url = require('node:url');
 const db = require('./db');
 const googleSheets = require('./google_sheets');
+const { meeshoWorker } = require('./meesho_worker');
+
+// Attach DB & Google Sheets sync to local Meesho worker (Option 2)
+meeshoWorker.attach({ db, googleSheets });
 
 const PORT = process.env.PORT || 3000;
 const HTTPS_PORT = process.env.HTTPS_PORT || 3443;
@@ -394,6 +398,71 @@ const requestHandler = async (req, res) => {
         }
       }
 
+      // 13. Meesho Local Sync Worker Routes (Option 2: manual login, local session reuse)
+      if (pathname === '/api/meesho/status' && req.method === 'GET') {
+        return sendJson(res, 200, meeshoWorker.getStatus());
+      }
+
+      if (pathname === '/api/meesho/config' && req.method === 'POST') {
+        const body = await parseJsonBody(req);
+        const config = meeshoWorker.saveConfig(body || {});
+        return sendJson(res, 200, { success: true, config, status: meeshoWorker.getStatus() });
+      }
+
+      if (pathname === '/api/meesho/login' && req.method === 'POST') {
+        meeshoWorker.openLoginBrowser().catch(err => {
+          meeshoWorker.activeOperation = null;
+          meeshoWorker.setState({
+            status: 'error',
+            lastError: err.message,
+            message: `Could not open browser: ${err.message}`
+          });
+        });
+        return sendJson(res, 200, {
+          success: true,
+          message: 'Opening Meesho login browser window...',
+          status: meeshoWorker.getStatus()
+        });
+      }
+
+      if (pathname === '/api/meesho/sync' && req.method === 'POST') {
+        if (meeshoWorker.activeOperation === 'sync') {
+          return sendError(res, 409, 'A Meesho sync is already running.');
+        }
+        if (!meeshoWorker.hasProfile()) {
+          return sendError(res, 400, 'No saved Meesho session yet. Click "Open Meesho Login" and sign in manually first.');
+        }
+        // Run sync in background so HTTP request returns immediately; UI polls /api/meesho/status
+        meeshoWorker.syncNow({ triggeredBy: 'manual' }).catch(err => {
+          console.warn('Meesho manual sync error:', err.message);
+        });
+        return sendJson(res, 200, {
+          success: true,
+          started: true,
+          message: 'Meesho report sync started in background.',
+          status: meeshoWorker.getStatus()
+        });
+      }
+
+      if (pathname === '/api/meesho/stop' && req.method === 'POST') {
+        const status = await meeshoWorker.stopBrowser();
+        return sendJson(res, 200, { success: true, status });
+      }
+
+      if (pathname === '/api/meesho/logout' && req.method === 'POST') {
+        const status = await meeshoWorker.logoutAndClearSession();
+        return sendJson(res, 200, { success: true, status });
+      }
+
+      if (pathname === '/api/meesho/import-file' && req.method === 'POST') {
+        try {
+          const result = await meeshoWorker.importLatestDownloadedFile();
+          return sendJson(res, 200, { ...result, status: meeshoWorker.getStatus() });
+        } catch (err) {
+          return sendError(res, 400, err.message);
+        }
+      }
+
       return sendError(res, 404, 'API endpoint not found');
     }
 
@@ -460,3 +529,13 @@ httpServer.listen(PORT, '0.0.0.0', () => {
 });
 
 module.exports = httpServer;
+
+// Cleanly close any open Playwright browser when the server stops
+const shutdown = async () => {
+  try {
+    await meeshoWorker.stopBrowser();
+  } catch (e) {}
+  process.exit(0);
+};
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
