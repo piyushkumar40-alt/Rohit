@@ -1670,3 +1670,89 @@ button {
   font-weight: 500;
 }
 
+/* ==========================================================================
+   MEESHO LOCAL SYNC BADGE & MODAL STYLES
+   ========================================================================== */
+.badge-meesho {
+  background-color: rgba(192, 132, 252, 0.12);
+  color: #c084fc;
+  border: 1px solid rgba(192, 132, 252, 0.3);
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.2s ease;
+  font-family: inherit;
+  font-size: 0.78rem;
+}
+
+.badge-meesho:hover {
+  background-color: rgba(192, 132, 252, 0.22);
+  border-color: #c084fc;
+}
+
+.badge-meesho .status-dot {
+  background-color: #c084fc;
+  box-shadow: 0 0 8px #c084fc;
+}
+
+.badge-meesho.synced {
+  background-color: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.badge-meesho.synced .status-dot {
+  background-color: #10b981;
+  box-shadow: 0 0 8px #10b981;
+}
+
+.badge-meesho.syncing {
+  background-color: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.badge-meesho.syncing .status-dot {
+  background-color: #f59e0b;
+  box-shadow: 0 0 8px #f59e0b;
+  animation: pulse 1s infinite alternate;
+}
+
+.badge-meesho.error,
+.badge-meesho.needs-login {
+  background-color: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+.badge-meesho.error .status-dot,
+.badge-meesho.needs-login .status-dot {
+  background-color: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+}
+
+.meesho-status-box {
+  border-color: rgba(192, 132, 252, 0.35) !important;
+  background-color: rgba(88, 28, 135, 0.16) !important;
+}
+
+.meesho-status-box .status-dot {
+  background-color: #c084fc;
+}
+
+.meesho-status-box .status-dot.synced {
+  background-color: #10b981;
+  box-shadow: 0 0 8px #10b981;
+}
+
+.meesho-status-box .status-dot.syncing {
+  background-color: #f59e0b;
+  box-shadow: 0 0 8px #f59e0b;
+  animation: pulse 1s infinite alternate;
+}
+
+.meesho-status-box .status-dot.error {
+  background-color: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+}
+
+
