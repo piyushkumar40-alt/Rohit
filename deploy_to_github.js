@@ -30,6 +30,7 @@ const FILES_TO_DEPLOY = [
   'vendor/zxing.min.js',
   'src/db.js',
   'src/server.js',
+  'src/meesho_worker.js',
   'src/seed.js',
   'src/seed_all.js',
   'public/index.html',
@@ -54,6 +55,8 @@ const FILES_TO_DEPLOY = [
   'credentials/README.md',
   'test/test_db.js',
   'test/test_api.js',
+  'test/test_meesho.js',
+  'package-lock.json',
   'deploy_to_github.js'
 ];
 
