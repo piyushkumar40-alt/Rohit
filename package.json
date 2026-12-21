@@ -19,5 +19,8 @@
     "sqlite"
   ],
   "author": "piyushkumar40-alt",
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "playwright-core": "^1.66.1"
+  }
 }
