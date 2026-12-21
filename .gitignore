@@ -13,5 +13,9 @@ google-key.json
 .env
 .env.*
 data/google_sheets_config.json
+data/meesho_config.json
+data/meesho_state.json
+data/meesho_downloads/
+.meesho_profile/
 .github/
 
