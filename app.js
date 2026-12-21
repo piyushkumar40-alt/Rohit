@@ -1364,6 +1364,32 @@
     sheetsConfigForm: document.getElementById('sheets-config-form'),
     btnSaveSheetsConfig: document.getElementById('btn-save-sheets-config'),
     btnSheetsSyncNow: document.getElementById('btn-sheets-sync-now'),
+    // Meesho Sync DOM elements
+    btnMeeshoStatus: document.getElementById('btn-meesho-status'),
+    meeshoStatusText: document.getElementById('meesho-status-text'),
+    btnMeeshoSync: document.getElementById('btn-meesho-sync'),
+    meeshoModal: document.getElementById('meesho-modal'),
+    btnCloseMeeshoModal: document.getElementById('btn-close-meesho-modal'),
+    meeshoModalStatusDot: document.getElementById('meesho-modal-status-dot'),
+    meeshoModalStatusTitle: document.getElementById('meesho-modal-status-title'),
+    meeshoStatusMessage: document.getElementById('meesho-status-message'),
+    meeshoProfileDisplay: document.getElementById('meesho-profile-display'),
+    meeshoLastSyncDisplay: document.getElementById('meesho-last-sync-display'),
+    meeshoNextSyncDisplay: document.getElementById('meesho-next-sync-display'),
+    meeshoStaticWarning: document.getElementById('meesho-static-warning'),
+    meeshoPrimaryActions: document.getElementById('meesho-primary-actions'),
+    btnMeeshoLogin: document.getElementById('btn-meesho-login'),
+    btnMeeshoSyncNow: document.getElementById('btn-meesho-sync-now'),
+    btnMeeshoStop: document.getElementById('btn-meesho-stop'),
+    meeshoConfigForm: document.getElementById('meesho-config-form'),
+    meeshoReturnsUrl: document.getElementById('meesho-returns-url'),
+    meeshoIntervalInput: document.getElementById('meesho-interval-input'),
+    meeshoAutoSyncCheckbox: document.getElementById('meesho-auto-sync-checkbox'),
+    meeshoHeadlessCheckbox: document.getElementById('meesho-headless-checkbox'),
+    btnSaveMeeshoConfig: document.getElementById('btn-save-meesho-config'),
+    btnMeeshoImportLatest: document.getElementById('btn-meesho-import-latest'),
+    btnMeeshoLogout: document.getElementById('btn-meesho-logout'),
+    meeshoDownloadsHint: document.getElementById('meesho-downloads-hint'),
     btnOpenActiveSheet: document.getElementById('btn-open-active-sheet'),
     btnSheetsDisconnect: document.getElementById('btn-sheets-disconnect'),
 
@@ -3137,6 +3163,244 @@
   }
 
   // ==========================================================================
+  // MEESHO LOCAL BACKGROUND SYNC (OPTION 2: MANUAL LOGIN + SESSION REUSE)
+  // ==========================================================================
+  const meeshoSync = {
+    available: false,
+    pollTimer: null,
+    lastKnownSyncAt: null,
+
+    formatTime(iso) {
+      if (!iso) return 'Never';
+      try {
+        return new Date(iso).toLocaleString();
+      } catch (e) {
+        return iso;
+      }
+    },
+
+    renderStatus(data) {
+      if (!dom.btnMeeshoStatus || !dom.meeshoModalStatusTitle) return;
+
+      const badge = dom.btnMeeshoStatus;
+      const dot = dom.meeshoModalStatusDot;
+      badge.classList.remove('synced', 'syncing', 'error', 'needs-login');
+      dot.classList.remove('synced', 'syncing', 'error');
+
+      const state = data.status || 'idle';
+      if (state === 'synced') {
+        badge.classList.add('synced');
+        dot.classList.add('synced');
+        dom.meeshoStatusText.textContent = 'Meesho Synced';
+        dom.meeshoModalStatusTitle.textContent = 'Synced Successfully';
+      } else if (state === 'syncing' || state === 'login_open' || state === 'waiting_for_download') {
+        badge.classList.add('syncing');
+        dot.classList.add('syncing');
+        dom.meeshoStatusText.textContent = state === 'login_open'
+          ? 'Meesho Login...'
+          : (state === 'waiting_for_download' ? 'Click Download' : 'Meesho Syncing...');
+        dom.meeshoModalStatusTitle.textContent = state === 'login_open'
+          ? 'Waiting for manual login...'
+          : (state === 'waiting_for_download' ? 'Waiting for Download click...' : 'Syncing returns...');
+      } else if (state === 'needs_login') {
+        badge.classList.add('needs-login');
+        dot.classList.add('error');
+        dom.meeshoStatusText.textContent = 'Meesho Login Needed';
+        dom.meeshoModalStatusTitle.textContent = 'Login / OTP Required';
+      } else if (state === 'error') {
+        badge.classList.add('error');
+        dot.classList.add('error');
+        dom.meeshoStatusText.textContent = 'Meesho Error';
+        dom.meeshoModalStatusTitle.textContent = 'Last Sync Failed';
+      } else {
+        dom.meeshoStatusText.textContent = data.hasProfile ? 'Meesho Ready' : 'Meesho Sync';
+        dom.meeshoModalStatusTitle.textContent = data.hasProfile ? 'Session Saved — Ready' : 'Not Logged In';
+      }
+
+      if (dom.meeshoStatusMessage) dom.meeshoStatusMessage.textContent = data.message || 'Ready';
+      if (dom.meeshoProfileDisplay) {
+        dom.meeshoProfileDisplay.textContent = data.hasProfile ? 'Saved locally (.meesho_profile/)' : 'Not saved yet';
+      }
+      if (dom.meeshoLastSyncDisplay) dom.meeshoLastSyncDisplay.textContent = this.formatTime(data.lastSyncAt);
+      if (dom.meeshoNextSyncDisplay) {
+        dom.meeshoNextSyncDisplay.textContent = data.nextSyncAt ? this.formatTime(data.nextSyncAt) : 'Off';
+      }
+      if (dom.btnMeeshoStop) {
+        dom.btnMeeshoStop.classList.toggle('hidden', !data.browserOpen);
+      }
+      if (dom.btnMeeshoSyncNow) {
+        dom.btnMeeshoSyncNow.disabled = Boolean(data.isBusy);
+      }
+      if (dom.meeshoDownloadsHint && data.downloadedFilesCount > 0 && data.latestDownloadedFile) {
+        dom.meeshoDownloadsHint.textContent = `Latest file (${data.downloadedFilesCount}): ${data.latestDownloadedFile}`;
+      }
+
+      if (data.config && document.activeElement !== dom.meeshoReturnsUrl && document.activeElement !== dom.meeshoIntervalInput) {
+        if (dom.meeshoReturnsUrl) dom.meeshoReturnsUrl.value = data.config.returnsUrl || '';
+        if (dom.meeshoIntervalInput) dom.meeshoIntervalInput.value = data.config.intervalMinutes || 60;
+        if (dom.meeshoAutoSyncCheckbox) dom.meeshoAutoSyncCheckbox.checked = Boolean(data.config.autoSync);
+        if (dom.meeshoHeadlessCheckbox) dom.meeshoHeadlessCheckbox.checked = Boolean(data.config.headless);
+      }
+
+      // Refresh dashboard counts automatically when a new background sync completes
+      if (data.lastSyncAt && data.lastSyncAt !== this.lastKnownSyncAt) {
+        const hadPrevious = this.lastKnownSyncAt !== null;
+        this.lastKnownSyncAt = data.lastSyncAt;
+        if (hadPrevious) {
+          updateCounts();
+          if (typeof loadMissingReturns === 'function') loadMissingReturns();
+        }
+      }
+
+      // Poll faster while browser is active, slower otherwise
+      this.schedulePoll(data.isBusy || data.browserOpen ? 2500 : 15000);
+    },
+
+    schedulePoll(ms) {
+      if (this.pollTimer) clearTimeout(this.pollTimer);
+      if (!this.available) return;
+      this.pollTimer = setTimeout(() => {
+        this.refreshStatus();
+      }, ms);
+    },
+
+    async refreshStatus() {
+      try {
+        const res = await fetch('/api/meesho/status', { cache: 'no-store' });
+        if (!res.ok) throw new Error('Unavailable');
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) throw new Error('Static host');
+        const data = await res.json();
+        this.available = true;
+        if (dom.meeshoStaticWarning) dom.meeshoStaticWarning.classList.add('hidden');
+        if (dom.meeshoPrimaryActions) dom.meeshoPrimaryActions.classList.remove('hidden');
+        if (dom.meeshoConfigForm) dom.meeshoConfigForm.classList.remove('hidden');
+        this.renderStatus(data);
+      } catch (e) {
+        this.available = false;
+        if (dom.meeshoStatusText) dom.meeshoStatusText.textContent = 'Meesho (Local)';
+        if (dom.meeshoModalStatusTitle) dom.meeshoModalStatusTitle.textContent = 'Local Server Required';
+        if (dom.meeshoStatusMessage) dom.meeshoStatusMessage.textContent = 'Open via start.bat to enable background sync.';
+        if (dom.meeshoStaticWarning) dom.meeshoStaticWarning.classList.remove('hidden');
+        if (dom.meeshoPrimaryActions) dom.meeshoPrimaryActions.classList.add('hidden');
+        if (dom.meeshoConfigForm) dom.meeshoConfigForm.classList.add('hidden');
+      }
+    },
+
+    async post(endpoint, body = {}) {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || `Request failed (${res.status})`);
+      }
+      return data;
+    },
+
+    bindEvents() {
+      if (!dom.meeshoModal) return;
+
+      const openModal = () => {
+        dom.meeshoModal.classList.remove('hidden');
+        this.refreshStatus();
+      };
+      const closeModal = () => dom.meeshoModal.classList.add('hidden');
+
+      if (dom.btnMeeshoStatus) dom.btnMeeshoStatus.addEventListener('click', openModal);
+      if (dom.btnMeeshoSync) dom.btnMeeshoSync.addEventListener('click', openModal);
+      if (dom.btnCloseMeeshoModal) dom.btnCloseMeeshoModal.addEventListener('click', closeModal);
+      dom.meeshoModal.addEventListener('click', (e) => {
+        if (e.target === dom.meeshoModal) closeModal();
+      });
+
+      if (dom.btnMeeshoLogin) {
+        dom.btnMeeshoLogin.addEventListener('click', async () => {
+          try {
+            const resp = await this.post('/api/meesho/login');
+            if (resp.status) this.renderStatus(resp.status);
+          } catch (err) {
+            alert('Could not open Meesho login browser: ' + err.message);
+          }
+        });
+      }
+
+      if (dom.btnMeeshoSyncNow) {
+        dom.btnMeeshoSyncNow.addEventListener('click', async () => {
+          try {
+            const resp = await this.post('/api/meesho/sync');
+            if (resp.status) this.renderStatus(resp.status);
+          } catch (err) {
+            alert('Meesho Sync Error: ' + err.message);
+          }
+        });
+      }
+
+      if (dom.btnMeeshoStop) {
+        dom.btnMeeshoStop.addEventListener('click', async () => {
+          try {
+            const resp = await this.post('/api/meesho/stop');
+            if (resp.status) this.renderStatus(resp.status);
+          } catch (err) {
+            alert('Error closing browser: ' + err.message);
+          }
+        });
+      }
+
+      if (dom.meeshoConfigForm) {
+        dom.meeshoConfigForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          try {
+            const resp = await this.post('/api/meesho/config', {
+              returnsUrl: dom.meeshoReturnsUrl.value.trim(),
+              intervalMinutes: parseInt(dom.meeshoIntervalInput.value, 10) || 60,
+              autoSync: dom.meeshoAutoSyncCheckbox.checked,
+              headless: dom.meeshoHeadlessCheckbox.checked
+            });
+            if (resp.status) this.renderStatus(resp.status);
+            alert('Meesho sync settings saved!');
+          } catch (err) {
+            alert('Failed to save settings: ' + err.message);
+          }
+        });
+      }
+
+      if (dom.btnMeeshoImportLatest) {
+        dom.btnMeeshoImportLatest.addEventListener('click', async () => {
+          try {
+            const resp = await this.post('/api/meesho/import-file');
+            if (resp.status) this.renderStatus(resp.status);
+            updateCounts();
+            if (typeof loadMissingReturns === 'function') loadMissingReturns();
+            alert(`Imported ${resp.stats.inserted} new record(s) (${resp.stats.ignored} duplicates ignored) from ${resp.fileName}.`);
+          } catch (err) {
+            alert('Import error: ' + err.message);
+          }
+        });
+      }
+
+      if (dom.btnMeeshoLogout) {
+        dom.btnMeeshoLogout.addEventListener('click', async () => {
+          if (!confirm('Close the browser and clear the saved local Meesho session (.meesho_profile/)?')) return;
+          try {
+            const resp = await this.post('/api/meesho/logout');
+            if (resp.status) this.renderStatus(resp.status);
+          } catch (err) {
+            alert('Logout error: ' + err.message);
+          }
+        });
+      }
+    },
+
+    async init() {
+      this.bindEvents();
+      await this.refreshStatus();
+    }
+  };
+
+  // ==========================================================================
   // APP INITIALIZATION
   // ==========================================================================
   async function init() {
@@ -3147,6 +3411,9 @@
     }
     if (typeof googleSheetsSync !== 'undefined') {
       await googleSheetsSync.init();
+    }
+    if (typeof meeshoSync !== 'undefined') {
+      await meeshoSync.init();
     }
     await initBarcodeDetector();
     updateCounts();
